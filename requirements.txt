@@ -1,0 +1,22 @@
+# Web framework
+fastapi
+uvicorn[standard]
+
+# Data validation
+pydantic
+
+# Google Gemini SDK
+google-genai
+
+# Vector database
+pinecone
+
+# LangChain (used in ingestion pipeline)
+langchain-text-splitters
+langchain-community
+
+# PDF loading backend (required by PyPDFLoader)
+pypdf
+
+# Environment variable management
+python-dotenv
