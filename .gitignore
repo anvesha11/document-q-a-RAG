@@ -1,3 +1,6 @@
+# Company PDFs (large files)
+company_pdfs/
+
 # Virtual Environment
 venv/
 .venv/
