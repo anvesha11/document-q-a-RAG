@@ -1,23 +1,28 @@
 from services.retrieval import retrieve_context
 from services.gemini_llm import generate_response
 from core.logger import setup_logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from services.semantic_cache import check_cache, update_cache
 
-from fastapi import FastAPI
-from fastapi import Request
+from fastapi import FastAPI, Request, BackgroundTasks
 from fastapi.responses import JSONResponse
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 import uuid
 import logging
 import time
 
-app=FastAPI()
+limiter = Limiter(key_func=get_remote_address)
+app = FastAPI()
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Define request structure
 class QuestionRequest(BaseModel):
-    question: str
-    top_k: int = 3
+    question: str = Field(..., min_length=1, max_length=1000, description="The question to answer")
+    top_k: int = Field(3, ge=1, le=10, description="Number of context chunks to retrieve")
 
 # 🔹 Initialize logger once
 setup_logger()
@@ -40,7 +45,8 @@ def health_check():
     return {"status": "ok", "timestamp": time.time()}
 
 @app.post("/ask")
-def ask_question(body: QuestionRequest, http_request: Request):
+@limiter.limit("10/minute")
+def ask_question(body: QuestionRequest, http_request: Request, background_tasks: BackgroundTasks):
     question = body.question
     top_k = body.top_k
 
@@ -93,7 +99,8 @@ def ask_question(body: QuestionRequest, http_request: Request):
                 extra={"request_id": http_request.state.request_id,
                     "extra_data": {"latency_ms": round(llm_latency * 1000, 2)}}
             )
-        update_cache(question, answer, request_id=http_request.state.request_id)
+        # Fire-and-forget: cache write happens after response is sent
+        background_tasks.add_task(update_cache, question, answer, http_request.state.request_id)
         total_latency = time.time() - total_start
         logger.info(
             "request_served_from_llm",
@@ -102,5 +109,8 @@ def ask_question(body: QuestionRequest, http_request: Request):
         )
         return {"answer": answer, "source": "llm", "total_latency_ms": round(total_latency * 1000, 2)}
     except Exception as e:
-            logger.exception("request_failed")
-            return {"error": str(e)}
+            logger.exception("request_failed", extra={"request_id": http_request.state.request_id})
+            return JSONResponse(
+                status_code=500,
+                content={"error": "internal_error", "request_id": http_request.state.request_id}
+            )

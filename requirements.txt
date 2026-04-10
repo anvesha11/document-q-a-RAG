@@ -4,6 +4,13 @@ uvicorn[standard]
 
 # Data validation
 pydantic
+pydantic-settings
+
+# Retry logic for external calls
+tenacity
+
+# Rate limiting
+slowapi
 
 # Google Gemini SDK
 google-genai
